@@ -182,7 +182,7 @@ class SpecRunner:
     # -- checks
     def _step_expect(self, step: dict) -> None:
         within = step.get("within_ms", self.DEFAULT_WITHIN_MS)
-        since = time.monotonic()
+        since = time.perf_counter()
         for message, conds in _group_by_message(step["expect"]).items():
             hit = self.bench.monitor.wait_for(
                 message,
@@ -198,7 +198,7 @@ class SpecRunner:
 
     def _step_hold(self, step: dict) -> None:
         duration = step["for_ms"] / 1000.0  # hold windows are not scaled: longer is stricter
-        since = time.monotonic()
+        since = time.perf_counter()
         time.sleep(duration)
         for message, conds in _group_by_message(step["hold"]).items():
             frames = self.bench.monitor.samples(message, since)
@@ -215,7 +215,7 @@ class SpecRunner:
         cfg = step["expect_cycle"]
         message, period, tol = cfg["message"], cfg["period_ms"], cfg.get("tolerance_ms", 5)
         n = cfg.get("samples", 50)
-        since = time.monotonic()
+        since = time.perf_counter()
         time.sleep((n + 2) * period / 1000.0)
         frames = self.bench.monitor.samples(message, since)[: n + 1]
         if len(frames) < n + 1:
@@ -233,9 +233,9 @@ class SpecRunner:
         cfg = step["expect_counter"]
         message, signal = _split(cfg["signal"])
         modulo, n = cfg.get("modulo", 16), cfg.get("samples", 40)
-        since = time.monotonic()
+        since = time.perf_counter()
         deadline = since + self._ms(n * 20 * 3)
-        while len(self.bench.monitor.samples(message, since)) < n + 1 and time.monotonic() < deadline:
+        while len(self.bench.monitor.samples(message, since)) < n + 1 and time.perf_counter() < deadline:
             time.sleep(0.01)
         frames = self.bench.monitor.samples(message, since)[: n + 1]
         if len(frames) < n + 1:

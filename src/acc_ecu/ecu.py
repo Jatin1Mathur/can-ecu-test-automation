@@ -75,7 +75,7 @@ class AccEcu:
         while not self._stop.is_set():
             msg = self.bus.recv(timeout=0.01)
             if msg is not None:
-                self._handle(msg, time.monotonic())
+                self._handle(msg, time.perf_counter())
 
     # ----------------------------------------------------------------- transmit
     def _encode_status(self, out: Outputs) -> can.Message:
@@ -94,9 +94,10 @@ class AccEcu:
     def _task_loop(self) -> None:
         # Deadline-based scheduling: the next cycle is computed from the previous
         # deadline, not from "now", so the period does not drift.
-        next_deadline = time.monotonic()
+        # perf_counter, not monotonic: on Windows time.monotonic() only ticks every ~15.6 ms.
+        next_deadline = time.perf_counter()
         while not self._stop.is_set():
-            now = time.monotonic()
+            now = time.perf_counter()
             with self._lock:
                 out = self.controller.step(self.inputs, now)
             try:
@@ -104,13 +105,13 @@ class AccEcu:
             except can.CanError as exc:
                 log.warning("send failed: %s", exc)
             next_deadline += self.cycle_s
-            delay = next_deadline - time.monotonic()
+            delay = next_deadline - time.perf_counter()
             if delay > 0:
                 # time.sleep is high-resolution on all platforms since Python 3.11;
                 # Event.wait is not on Windows (~15.6 ms granularity), so it is not used here.
                 time.sleep(delay)
             else:
-                next_deadline = time.monotonic()  # overrun: resynchronise
+                next_deadline = time.perf_counter()  # overrun: resynchronise
 
     # ---------------------------------------------------------------- lifecycle
     def start(self) -> AccEcu:

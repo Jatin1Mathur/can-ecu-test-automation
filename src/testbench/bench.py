@@ -20,7 +20,7 @@ import cantools
 
 @dataclass
 class Sample:
-    t: float  # time.monotonic() when the bench received the frame
+    t: float  # time.perf_counter() when the bench received the frame
     signals: dict[str, Any]
 
 
@@ -41,7 +41,7 @@ class SignalMonitor(can.Listener):
         # NamedSignalValue -> plain string, so YAML specs can compare against "ACTIVE"
         signals = {k: (str(v) if not isinstance(v, (int, float)) else v) for k, v in decoded.items()}
         with self._cond:
-            self._history[name].append(Sample(time.monotonic(), signals))
+            self._history[name].append(Sample(time.perf_counter(), signals))
             self._cond.notify_all()
 
     def samples(self, message: str, since: float = 0.0) -> list[Sample]:
@@ -55,7 +55,7 @@ class SignalMonitor(can.Listener):
 
     def wait_for(self, message: str, predicate: Callable[[dict], bool], timeout: float, since: float) -> Sample | None:
         """Return the first sample at/after `since` that satisfies `predicate`, or None after `timeout`."""
-        deadline = time.monotonic() + timeout
+        deadline = time.perf_counter() + timeout
         checked = 0
         with self._cond:
             while True:
@@ -64,7 +64,7 @@ class SignalMonitor(can.Listener):
                     if predicate(s.signals):
                         return s
                 checked = len(fresh)
-                remaining = deadline - time.monotonic()
+                remaining = deadline - time.perf_counter()
                 if remaining <= 0:
                     return None
                 self._cond.wait(remaining)
