@@ -1,0 +1,25 @@
+# Bus communication of the ACC ECU: cycle time and alive counter.
+
+defaults: &inputs_valid
+  VehicleData: {VehicleSpeed: 80}
+  DriverInput: {ACC_MainSwitch: 1}
+  RadarObject: {ObjectValid: 0}
+
+tests:
+  - id: TC-COM-001
+    title: ACC_Status is sent every 20 ms
+    requirements: [REQ-ACC-001]
+    tags: [smoke, timing]
+    setup: *inputs_valid
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - expect_cycle: {message: ACC_Status, period_ms: 20, tolerance_ms: 5, samples: 50}
+
+  - id: TC-COM-002
+    title: Alive counter increments by one, modulo 16
+    requirements: [REQ-ACC-002]
+    tags: [smoke]
+    setup: *inputs_valid
+    steps:
+      - expect_counter: {signal: ACC_Status.ACC_Status_Counter, modulo: 16, samples: 40}

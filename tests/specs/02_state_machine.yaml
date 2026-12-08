@@ -1,0 +1,185 @@
+# ACC state machine: OFF -> STANDBY -> ACTIVE and every way back.
+# Positive tests check the allowed transitions, negative tests check that
+# forbidden ones do not happen (engaging too slowly, with brake, without new request).
+
+defaults: &standby_80
+  VehicleData: {VehicleSpeed: 80}
+  DriverInput: {ACC_MainSwitch: 1, ACC_SetRequest: 0, SetSpeed: 100}
+  RadarObject: {ObjectValid: 0}
+
+tests:
+  - id: TC-SM-001
+    title: Main switch on -> STANDBY within 100 ms
+    requirements: [REQ-ACC-003]
+    tags: [smoke]
+    setup:
+      VehicleData: {VehicleSpeed: 80}
+      DriverInput: {ACC_MainSwitch: 0}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - hold: {ACC_Status.ACC_State: "OFF"}
+        for_ms: 200
+      - set: {DriverInput: {ACC_MainSwitch: 1}}
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 100
+
+  - id: TC-SM-002
+    title: Engage at 80 km/h -> ACTIVE within 100 ms
+    requirements: [REQ-ACC-005, REQ-ACC-010]
+    tags: [smoke]
+    setup: *standby_80
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE, ACC_Status.ACC_SetSpeedDisplay: 100}
+        within_ms: 100
+
+  - id: TC-SM-003
+    title: Engagement refused below 30 km/h
+    requirements: [REQ-ACC-006]
+    tags: [negative]
+    setup:
+      VehicleData: {VehicleSpeed: 25}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 100}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - hold: {ACC_Status.ACC_State: STANDBY}
+        for_ms: 300
+
+  - id: TC-SM-004
+    title: Engagement boundary - exactly 30 km/h engages
+    requirements: [REQ-ACC-005, REQ-ACC-006]
+    tags: [boundary]
+    setup:
+      VehicleData: {VehicleSpeed: 30}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 50}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+        within_ms: 100
+
+  - id: TC-SM-005
+    title: Engagement boundary - 29.99 km/h is refused
+    requirements: [REQ-ACC-006]
+    tags: [boundary, negative]
+    setup:
+      VehicleData: {VehicleSpeed: 29.99}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 50}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - hold: {ACC_Status.ACC_State: STANDBY}
+        for_ms: 300
+
+  - id: TC-SM-006
+    title: Engagement refused while braking
+    requirements: [REQ-ACC-005]
+    tags: [negative]
+    setup:
+      VehicleData: {VehicleSpeed: 80}
+      DriverInput: {ACC_MainSwitch: 1, BrakePedal: 1, SetSpeed: 100}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - hold: {ACC_Status.ACC_State: STANDBY}
+        for_ms: 300
+
+  - id: TC-SM-007
+    title: Brake pedal disengages within 60 ms and zeroes acceleration
+    requirements: [REQ-ACC-007, REQ-ACC-015]
+    tags: [smoke, safety]
+    setup: *standby_80
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - set: {DriverInput: {BrakePedal: 1}}
+      - expect: {ACC_Status.ACC_State: STANDBY, ACC_Status.ACC_TargetAccel: 0}
+        within_ms: 60
+
+  - id: TC-SM-008
+    title: No re-engagement while SetRequest stays pressed after brake
+    requirements: [REQ-ACC-008]
+    tags: [negative, safety]
+    setup: *standby_80
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - set: {DriverInput: {BrakePedal: 1}}
+      - expect: {ACC_Status.ACC_State: STANDBY}
+      - set: {DriverInput: {BrakePedal: 0}}      # SetRequest is still 1: no new edge
+      - hold: {ACC_Status.ACC_State: STANDBY}
+        for_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 0}}
+      - wait_ms: 50
+      - set: {DriverInput: {ACC_SetRequest: 1}}  # new rising edge
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+        within_ms: 100
+
+  - id: TC-SM-009
+    title: Cancel button disengages
+    requirements: [REQ-ACC-009]
+    setup: *standby_80
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - set: {DriverInput: {ACC_Cancel: 1}}
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 100
+
+  - id: TC-SM-010
+    title: Main switch off from ACTIVE -> OFF
+    requirements: [REQ-ACC-004]
+    setup: *standby_80
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - set: {DriverInput: {ACC_MainSwitch: 0}}
+      - expect: {ACC_Status.ACC_State: "OFF", ACC_Status.ACC_TargetAccel: 0}
+        within_ms: 100
+
+  - id: TC-SM-011
+    title: Set speed above maximum is limited to 180 km/h
+    requirements: [REQ-ACC-010]
+    tags: [boundary]
+    setup:
+      VehicleData: {VehicleSpeed: 120}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 200}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE, ACC_Status.ACC_SetSpeedDisplay: 180}
+
+  - id: TC-SM-012
+    title: Set speed below minimum is limited to 30 km/h
+    requirements: [REQ-ACC-010]
+    tags: [boundary]
+    setup:
+      VehicleData: {VehicleSpeed: 50}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 20}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE, ACC_Status.ACC_SetSpeedDisplay: 30}

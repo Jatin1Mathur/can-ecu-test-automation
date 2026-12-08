@@ -1,0 +1,73 @@
+# Fault handling: input timeouts and recovery (fault injection by stopping messages).
+
+defaults: &active_100
+  VehicleData: {VehicleSpeed: 100}
+  DriverInput: {ACC_MainSwitch: 1, SetSpeed: 100}
+  RadarObject: {ObjectValid: 0}
+
+tests:
+  - id: TC-FLT-001
+    title: Vehicle speed timeout -> FAULT SPEED_TIMEOUT
+    requirements: [REQ-ACC-016, REQ-ACC-015]
+    tags: [smoke, fault]
+    setup: *active_100
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - stop: VehicleData
+      - expect: {ACC_Status.ACC_State: FAULT, ACC_Status.ACC_FaultCode: SPEED_TIMEOUT, ACC_Status.ACC_TargetAccel: 0}
+        within_ms: 150
+
+  - id: TC-FLT-002
+    title: Radar timeout -> FAULT RADAR_TIMEOUT
+    requirements: [REQ-ACC-017]
+    tags: [fault]
+    setup: *active_100
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - stop: RadarObject
+      - hold: {ACC_Status.ACC_State: ACTIVE}   # 150 ms < 250 ms timeout: no fault yet
+        for_ms: 150
+      - expect: {ACC_Status.ACC_State: FAULT, ACC_Status.ACC_FaultCode: RADAR_TIMEOUT}
+        within_ms: 200
+
+  - id: TC-FLT-003
+    title: Recovery to STANDBY after 200 ms of valid inputs, never directly to ACTIVE
+    requirements: [REQ-ACC-018, REQ-ACC-008]
+    tags: [fault, safety]
+    setup: *active_100
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}   # request stays pressed during the fault
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - stop: VehicleData
+      - expect: {ACC_Status.ACC_State: FAULT}
+        within_ms: 150
+      - start: VehicleData
+      - hold: {ACC_Status.ACC_State: FAULT}
+        for_ms: 120
+      - expect: {ACC_Status.ACC_State: STANDBY, ACC_Status.ACC_FaultCode: NONE}
+        within_ms: 200
+      - hold: {ACC_Status.ACC_State: STANDBY}
+        for_ms: 200
+
+  - id: TC-FLT-004
+    title: Main switch off clears a fault
+    requirements: [REQ-ACC-004]
+    tags: [fault]
+    setup: *active_100
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - stop: RadarObject
+      - expect: {ACC_Status.ACC_State: FAULT}
+        within_ms: 350
+      - set: {DriverInput: {ACC_MainSwitch: 0}}
+      - expect: {ACC_Status.ACC_State: "OFF", ACC_Status.ACC_FaultCode: NONE}
+        within_ms: 100

@@ -1,0 +1,113 @@
+# Longitudinal control: speed control, distance control and output limits.
+# Expected values follow from the control law in src/acc_ecu/logic.py:
+#   a_speed = 0.4 * (v_set - v)
+#   a_gap   = 0.25 * (distance - max(5 m, v * time_gap)) + 0.6 * rel_speed
+#   a       = clamp(min(a_speed, a_gap), -3.5, 2.0)          (v in m/s)
+
+tests:
+  - id: TC-CTL-001
+    title: Below set speed -> positive acceleration
+    requirements: [REQ-ACC-011, REQ-ACC-014]
+    tags: [smoke]
+    setup:
+      VehicleData: {VehicleSpeed: 90}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 100}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - hold: {ACC_Status.ACC_TargetAccel: {gt: 0, max: 2.0}}
+        for_ms: 200
+
+  - id: TC-CTL-002
+    title: Above set speed -> negative acceleration
+    requirements: [REQ-ACC-012, REQ-ACC-014]
+    setup:
+      VehicleData: {VehicleSpeed: 120}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 100}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - hold: {ACC_Status.ACC_TargetAccel: {lt: 0, min: -3.5}}
+        for_ms: 200
+
+  - id: TC-CTL-003
+    title: Large speed error saturates at +2.0 m/s2
+    requirements: [REQ-ACC-014]
+    tags: [boundary]
+    setup:
+      VehicleData: {VehicleSpeed: 40}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 180}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_TargetAccel: 2.0}
+
+  - id: TC-CTL-004
+    title: Close object -> braking, saturated at -3.5 m/s2
+    requirements: [REQ-ACC-013, REQ-ACC-014]
+    tags: [smoke, safety]
+    setup:
+      VehicleData: {VehicleSpeed: 100}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 100, TimeGapLevel: 1}
+      RadarObject: {ObjectValid: 0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - set: {RadarObject: {ObjectValid: 1, ObjectDistance: 20.0, ObjectRelSpeed: -2.0}}
+      - expect: {ACC_Status.ACC_TargetAccel: -3.5}
+        within_ms: 100
+
+  - id: TC-CTL-005
+    title: Far object does not limit speed control
+    requirements: [REQ-ACC-013]
+    tags: [negative]
+    setup:
+      VehicleData: {VehicleSpeed: 90}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 100}
+      RadarObject: {ObjectValid: 1, ObjectDistance: 150.0, ObjectRelSpeed: 0.0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_State: ACTIVE}
+      - hold: {ACC_Status.ACC_TargetAccel: {gt: 0}}
+        for_ms: 200
+
+  - id: TC-CTL-006
+    title: Time gap level changes the reaction to the same object
+    requirements: [REQ-ACC-013]
+    setup:
+      VehicleData: {VehicleSpeed: 90}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 100, TimeGapLevel: 0}
+      RadarObject: {ObjectValid: 1, ObjectDistance: 35.0, ObjectRelSpeed: 0.0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - set: {DriverInput: {ACC_SetRequest: 1}}
+      - expect: {ACC_Status.ACC_TargetAccel: {gt: 0}}      # 1.0 s gap = 25 m < 35 m
+      - set: {DriverInput: {TimeGapLevel: 3}}
+      - expect: {ACC_Status.ACC_TargetAccel: {lt: 0}}      # 2.5 s gap = 62.5 m > 35 m
+        within_ms: 100
+
+  - id: TC-CTL-007
+    title: No acceleration request in STANDBY
+    requirements: [REQ-ACC-015]
+    setup:
+      VehicleData: {VehicleSpeed: 40}
+      DriverInput: {ACC_MainSwitch: 1, SetSpeed: 180}
+      RadarObject: {ObjectValid: 1, ObjectDistance: 10.0, ObjectRelSpeed: -5.0}
+    steps:
+      - expect: {ACC_Status.ACC_State: STANDBY}
+        within_ms: 300
+      - hold: {ACC_Status.ACC_TargetAccel: 0, ACC_Status.ACC_State: STANDBY}
+        for_ms: 300

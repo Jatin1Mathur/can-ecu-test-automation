@@ -1,0 +1,58 @@
+# System requirements for the ACC ECU (device under test).
+# Every test case in tests/specs/ points to one or more of these IDs.
+# The traceability report shows which requirements are covered and their latest verdict.
+
+REQ-ACC-001:
+  title: Status message cycle time
+  text: The ECU shall transmit ACC_Status every 20 ms with a tolerance of +/- 5 ms (mean period).
+REQ-ACC-002:
+  title: Alive counter
+  text: ACC_Status_Counter shall increment by 1 (modulo 16) in every ACC_Status frame.
+REQ-ACC-003:
+  title: Main switch on
+  text: When ACC_MainSwitch is set and all inputs are valid, ACC_State shall be STANDBY within 100 ms.
+REQ-ACC-004:
+  title: Main switch off
+  text: When ACC_MainSwitch is cleared, ACC_State shall be OFF within 100 ms, from any state.
+REQ-ACC-005:
+  title: Engagement
+  text: In STANDBY, a rising edge of ACC_SetRequest at a vehicle speed >= 30 km/h without brake pedal shall switch ACC_State to ACTIVE within 100 ms.
+REQ-ACC-006:
+  title: Engagement speed limit
+  text: Engagement shall be refused below 30 km/h vehicle speed; ACC_State stays STANDBY.
+REQ-ACC-007:
+  title: Brake override
+  text: In ACTIVE, BrakePedal = 1 shall switch ACC_State to STANDBY and ACC_TargetAccel to 0 within 60 ms.
+REQ-ACC-008:
+  title: No re-engagement without new request
+  text: After a disengagement, ACC shall only re-engage on a new rising edge of ACC_SetRequest.
+REQ-ACC-009:
+  title: Cancel
+  text: In ACTIVE, ACC_Cancel = 1 shall switch ACC_State to STANDBY within 100 ms.
+REQ-ACC-010:
+  title: Set speed display
+  text: In ACTIVE, ACC_SetSpeedDisplay shall equal the requested SetSpeed (limited to 30..180 km/h).
+REQ-ACC-011:
+  title: Speed control - accelerate
+  text: In ACTIVE without a valid object, vehicle speed below set speed shall result in ACC_TargetAccel > 0.
+REQ-ACC-012:
+  title: Speed control - decelerate
+  text: In ACTIVE without a valid object, vehicle speed above set speed shall result in ACC_TargetAccel < 0.
+REQ-ACC-013:
+  title: Distance control
+  text: In ACTIVE, a valid object closer than the desired gap (speed x time gap) shall result in ACC_TargetAccel < 0.
+REQ-ACC-014:
+  title: Acceleration limits
+  text: ACC_TargetAccel shall always stay within [-3.5, 2.0] m/s2.
+REQ-ACC-015:
+  title: Target acceleration when not active
+  text: In OFF, STANDBY and FAULT, ACC_TargetAccel shall be 0.
+REQ-ACC-016:
+  title: Vehicle speed timeout
+  text: If VehicleData is missing for more than 100 ms while the main switch is on, the ECU shall enter FAULT with ACC_FaultCode SPEED_TIMEOUT within 150 ms of the last frame.
+REQ-ACC-017:
+  title: Radar timeout
+  text: If RadarObject is missing for more than 250 ms while the main switch is on, the ECU shall enter FAULT with ACC_FaultCode RADAR_TIMEOUT.
+REQ-ACC-018:
+  title: Fault recovery
+  text: When all inputs are valid again for 200 ms, the ECU shall leave FAULT to STANDBY (never directly to ACTIVE).

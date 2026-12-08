@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "can-ecu-test-automation"
+version = "1.0.0"
+description = "End-to-end CAN ECU test automation: YAML test specs, pytest execution, SiL/HiL bench, CI, result storage and traceability reporting"
+requires-python = ">=3.11"
+dependencies = [
+    "python-can>=4.4",
+    "cantools>=39",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "allure-pytest>=2.13", "ruff>=0.5"]
+hil = ["pyserial>=3.5"]  # needed by python-can's slcan interface (CANable, USBtin, ...)
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"
+junit_family = "xunit1"  # keeps <properties> per test case (requirement IDs)
+markers = [
+    "smoke: quick check of the main functions",
+    "timing: timing-critical checks (cycle times)",
+    "negative: checks that a forbidden action does not happen",
+    "boundary: boundary-value tests",
+    "safety: safety-relevant behaviour",
+    "fault: fault injection and recovery",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

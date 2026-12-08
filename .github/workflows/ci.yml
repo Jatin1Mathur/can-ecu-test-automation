@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 2 * * *"   # nightly regression
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: SiL tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+
+      - name: Lint
+        run: python -m ruff check .
+
+      - name: Unit + SiL tests
+        run: python -m pytest --junitxml=reports/junit.xml --alluredir=reports/allure-results --timing-scale 1.5
+
+      - name: Traceability gate
+        if: always()
+        run: python -m testbench.report
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports-${{ matrix.os }}
+          path: reports/
+
+  windows-batch:
+    name: Windows Batch entry point
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: run_tests.bat (smoke)
+        shell: cmd
+        run: scripts\run_tests.bat sil -m smoke --timing-scale 1.5
+
+  vcan:
+    name: SiL over Linux SocketCAN (vcan0)
+    runs-on: ubuntu-latest
+    continue-on-error: true   # needs the vcan kernel module on the hosted runner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Set up vcan0
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-modules-extra-$(uname -r) can-utils
+          sudo modprobe vcan
+          sudo ip link add dev vcan0 type vcan
+          sudo ip link set up vcan0
+      - name: Tests on vcan0
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest tests/test_specs.py --can-interface socketcan --can-channel vcan0 --timing-scale 1.5
+
+  firmware:
+    name: ESP32 firmware build + C++/Python parity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/esp32_acc_ecu/platformio.ini') }}
+      - name: Parity test (acc_core.hpp compiled with g++ vs Python model)
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest tests/unit/test_firmware_parity.py -v
+      - name: Build firmware (PlatformIO)
+        run: |
+          python -m pip install platformio
+          pio run -d firmware/esp32_acc_ecu -e m5stack-core-esp32
